@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Word Shooter — Classroom Live Game</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- PeerJS for zero-backend WebRTC multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- QRCode.js for easy phone joining -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <!-- ================= LANDING / ROLE SELECT ================= -->
+  <section id="screen-home" class="screen active">
+    <div class="card home-card">
+      <div class="logo-badge">🎯 WORD SHOOTER</div>
+      <h1>Classroom Gap-Fill Battle</h1>
+      <p class="subtitle">Tap the floating word that fits the sentence before anyone else!</p>
+
+      <div class="role-buttons">
+        <button id="btn-choose-student" class="btn btn-primary btn-lg">
+          📱 Join as Student
+        </button>
+        <button id="btn-choose-teacher" class="btn btn-secondary btn-lg">
+          👩‍🏫 Host as Teacher
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= STUDENT JOIN ================= -->
+  <section id="screen-student-join" class="screen">
+    <div class="card">
+      <button class="btn-back" data-target="screen-home">← Back</button>
+      <h2>Join Game</h2>
+      <div class="form-group">
+        <label for="input-room-code">Room Code</label>
+        <input id="input-room-code" type="text" placeholder="e.g. ABCD" maxlength="6" autocomplete="off" />
+      </div>
+      <div class="form-group">
+        <label for="input-student-name">Your Name</label>
+        <input id="input-student-name" type="text" placeholder="Enter your name" maxlength="18" autocomplete="off" />
+      </div>
+      <button id="btn-join-room" class="btn btn-primary btn-lg">Enter Lobby</button>
+      <p id="join-error" class="error-text"></p>
+    </div>
+  </section>
+
+  <!-- ================= TEACHER SETUP ================= -->
+  <section id="screen-teacher-setup" class="screen">
+    <div class="card wide-card">
+      <button class="btn-back" data-target="screen-home">← Back</button>
+      <h2>Teacher Setup</h2>
+      <p class="hint">
+        Enter one item per line using the format: <code>Sentence with ____ | correct_word</code><br />
+        All unique words from your list (plus extra distractors if needed) will float on screen.
+      </p>
+      <div class="form-group">
+        <label for="input-sentences">Gap Sentences &amp; Target Words</label>
+        <textarea id="input-sentences" rows="8" spellcheck="false">She ____ to the store yesterday. | went
+The cat is sleeping ____ the sofa. | under
+I have ____ my homework already. | finished
+They ____ watching a movie right now. | are
+He ____ speak three languages fluently. | can
+We will ____ at the station at noon. | meet
+The sun ____ in the east. | rises
+Please ____ the door when you leave. | close
+This book is ____ interesting than that one. | more
+She always ____ coffee in the morning. | drinks</textarea>
+      </div>
+      <div class="settings-row">
+        <label>
+          Time limit (seconds):
+          <input id="input-time-limit" type="number" value="120" min="10" max="3600" step="10" />
+        </label>
+        <label>
+          Scoring: <strong>+2 correct / −1 miss</strong>
+        </label>
+      </div>
+      <button id="btn-create-room" class="btn btn-primary btn-lg">Create Room &amp; Open Lobby</button>
+      <p id="setup-error" class="error-text"></p>
+    </div>
+  </section>
+
+  <!-- ================= LOBBY (TEACHER & STUDENT) ================= -->
+  <section id="screen-lobby" class="screen">
+    <div class="card wide-card">
+      <div class="lobby-header">
+        <div>
+          <span class="badge">ROOM CODE</span>
+          <div id="lobby-room-code" class="room-code-display">----</div>
+        </div>
+        <div id="qrcode-container" class="qr-box"></div>
+      </div>
+
+      <p id="lobby-status" class="subtitle">Waiting for players to join...</p>
+
+      <div class="players-section">
+        <h3>Players (<span id="lobby-player-count">0</span>)</h3>
+        <div id="lobby-player-list" class="player-chips"></div>
+      </div>
+
+      <div id="teacher-lobby-controls" class="hidden">
+        <button id="btn-start-game" class="btn btn-primary btn-lg" disabled>
+          🚀 Start Game
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GAMEPLAY ARENA ================= -->
+  <section id="screen-game" class="screen game-screen">
+    <!-- Top HUD -->
+    <header class="game-hud">
+      <div class="hud-left">
+        <span id="hud-round" class="hud-pill">1 / 10</span>
+        <span id="hud-my-score" class="hud-pill score-pill">Score: 0</span>
+        <span id="hud-timer" class="hud-pill timer-pill">02:00</span>
+      </div>
+      <div id="hud-mini-leaders" class="hud-leaders"></div>
+      <div class="hud-right">
+        <button id="btn-stop-game" class="btn btn-danger btn-sm hidden">⏹ Stop</button>
+      </div>
+    </header>
+
+    <!-- Teacher Live Dashboard (shown only to teacher during game) -->
+    <main id="teacher-dashboard" class="teacher-dashboard hidden">
+      <div class="dashboard-header">
+        <h2>📊 Live Student Progress</h2>
+        <span id="dashboard-summary" class="subtitle">0 students active</span>
+      </div>
+      <div class="table-wrap">
+        <table class="live-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Student</th>
+              <th>Score</th>
+              <th>Progress</th>
+              <th>Hits / Misses</th>
+            </tr>
+          </thead>
+          <tbody id="teacher-live-tbody"></tbody>
+        </table>
+      </div>
+    </main>
+
+    <!-- Floating Words Arena (shown to students) -->
+    <main id="arena" class="arena">
+      <div id="round-banner" class="round-banner hidden"></div>
+    </main>
+
+    <!-- Bottom Gap Sentence -->
+    <footer class="sentence-bar">
+      <div id="sentence-text" class="sentence-text">Loading sentence...</div>
+    </footer>
+  </section>
+
+  <!-- ================= PODIUM / END SCREEN ================= -->
+  <section id="screen-podium" class="screen">
+    <div class="card wide-card podium-card">
+      <h1>🏆 Final Podium</h1>
+      <div id="podium-stage" class="podium-stage"></div>
+      <div class="leaderboard-full">
+        <h3>Full Standings</h3>
+        <ol id="final-leaderboard" class="leaderboard-list"></ol>
+      </div>
+      <div id="teacher-podium-controls" class="hidden">
+        <button id="btn-play-again" class="btn btn-primary btn-lg">🔄 Play Again</button>
+      </div>
+      <button id="btn-leave-podium" class="btn btn-secondary">Back to Home</button>
+    </div>
+  </section>
+
+  <script src="game.js"></script>
+</body>
+</html>
