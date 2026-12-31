@@ -30,7 +30,8 @@
     hostConn: null,
     bubbles: [],
     animId: null,
-    lastMissAt: 0
+    lastMissAt: 0,
+    transitioning: false
   };
 
   // ================= DOM HELPERS =================
@@ -576,18 +577,25 @@
   }
 
   function onBubbleTap(bubble) {
-    if (state.role !== "student" || !state.gameActive || state.myFinished || !state.hostConn) return;
+    if (state.role !== "student" || !state.gameActive || state.myFinished || state.transitioning || !state.hostConn) return;
 
     const q = state.questions[state.myQuestionIndex];
     if (!q) return;
 
     if (bubble.word === q.answer) {
+      state.transitioning = true;
       state.myScore += HIT_POINTS;
       state.myHits += 1;
       state.myQuestionIndex += 1;
       if (state.myQuestionIndex >= state.questions.length) {
         state.myFinished = true;
       }
+
+      $("hud-my-score").textContent = `Score: ${state.myScore}`;
+      bubble.el.classList.add("hit");
+      state.bubbles.forEach((b) => {
+        if (b !== bubble) b.el.classList.add("fading");
+      });
 
       state.hostConn.send({
         type: "PROGRESS_UPDATE",
@@ -598,7 +606,12 @@
         finished: state.myFinished
       });
 
-      loadStudentQuestion();
+      setTimeout(() => {
+        state.transitioning = false;
+        if (state.gameActive) {
+          loadStudentQuestion();
+        }
+      }, 650);
     } else {
       const now = Date.now();
       if (now - state.lastMissAt < 350) return;
